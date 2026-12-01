@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>스캔 이름 가리기</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2433;--sub:#5b6577;--line:#d9dee7;--accent:#1f4e79;--ok:#2e7d4f;--warn:#c25e00;--soft:#eef3f8}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#15181e;--card:#1e232b;--ink:#e8ebf0;--sub:#a3acba;--line:#343b47;--accent:#8fb8e0;--ok:#6cc690;--warn:#f0a050;--soft:#252c36}}
+:root[data-theme="dark"]{--bg:#15181e;--card:#1e232b;--ink:#e8ebf0;--sub:#a3acba;--line:#343b47;--accent:#8fb8e0;--ok:#6cc690;--warn:#f0a050;--soft:#252c36}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;line-height:1.6}
+main{max-width:1100px;margin:0 auto;padding:24px 16px 80px}
+h1{font-size:1.6rem;margin:0 0 4px}
+.lead{color:var(--sub);margin:0 0 18px}
+.safe{background:var(--soft);border-left:4px solid var(--accent);padding:10px 14px;border-radius:6px;margin-bottom:18px;font-size:.95rem}
+#drop{border:2px dashed var(--line);border-radius:12px;background:var(--card);padding:34px 16px;text-align:center;cursor:pointer}
+#drop.over{border-color:var(--accent);background:var(--soft)}
+#drop b{font-size:1.15rem}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;border-radius:8px;cursor:pointer}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+.file{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:18px}
+.file h2{font-size:1.1rem;margin:0 0 4px;word-break:break-all}
+.sum{margin:0 0 10px;color:var(--sub)}
+.sum .w{color:var(--warn);font-weight:600}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px}
+.th{position:relative;border:3px solid var(--line);border-radius:6px;overflow:hidden;cursor:pointer;background:#fff}
+.th img{display:block;width:100%}
+.th.m{border-color:var(--ok)}
+.th.q{border-color:var(--warn)}
+.th span{position:absolute;left:0;right:0;bottom:0;font-size:.75rem;padding:2px 4px;background:rgba(0,0,0,.6);color:#fff}
+.legend{font-size:.85rem;color:var(--sub);margin:6px 0 0}
+.legend i{display:inline-block;width:12px;height:12px;border:3px solid;border-radius:3px;vertical-align:-2px;margin:0 4px 0 10px}
+#prog{margin-top:14px;color:var(--sub)}
+#viewer{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;flex-direction:column;align-items:center;padding:12px;z-index:9}
+#viewer.on{display:flex}
+#vbar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:8px;background:var(--card);padding:8px;border-radius:10px}
+#vwrap{flex:1;overflow:auto;max-width:100%}
+#vcan{background:#fff;cursor:crosshair;max-width:min(900px,100%);height:auto;touch-action:none}
+#vtip{color:#fff;font-size:.9rem;margin-top:6px;text-align:center}
+details{margin-top:24px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+summary{cursor:pointer;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>스캔 활동지 이름 가리기</h1>
+<p style="margin:0 0 6px;color:var(--sub);font-size:.85rem">판: 2026-12-01 · 9MB 넘으면 나눠 저장</p>
+<p class="lead">스캔한 활동지 PDF를 넣으면, 맨 위 「학번 · 이름」 칸에서 <b>이름 칸만 하얗게 지운</b> PDF를 만들어 줍니다. 학번은 그대로 남습니다.</p>
+<div class="safe">🔒 파일은 <b>이 컴퓨터의 브라우저 안에서만</b> 처리됩니다. 어디에도 올라가지 않습니다. 이름은 덮는 것이 아니라 그림에서 아예 지워집니다.</div>
+
+<div id="drop" tabindex="0">
+  <b>여기에 스캔 PDF를 끌어다 놓으세요</b><br>
+  <span style="color:var(--sub)">또는 눌러서 파일 고르기 (여러 개 한 번에 가능 · PDF, JPG, PNG)</span>
+  <input id="pick" type="file" accept="application/pdf,image/*" multiple hidden>
+</div>
+<div id="prog"></div>
+<div id="saveall" style="display:none;margin-top:14px"><button class="primary" id="saveAllBtn">이름 가린 PDF 모두 저장</button></div>
+<div id="files"></div>
+
+<details>
+<summary>쓰는 법 · 이럴 땐 이렇게</summary>
+<ol>
+<li>스캔한 PDF를 위 상자에 넣습니다. 한 반 묶음을 통째로 넣어도 됩니다(분류할 필요 없음).</li>
+<li>작은 그림에서 <b style="color:var(--ok)">초록 테두리</b> = 이름 칸을 찾아 지운 쪽입니다. 주황 테두리 = 이름 칸이 있어야 할 것 같은데 못 찾은 쪽이니 눌러서 확인하세요.</li>
+<li>그림을 누르면 크게 보입니다. 지울 곳을 <b>마우스로 끌어 네모를 그리면</b> 그 부분도 지워집니다(학생이 이름을 칸 밖에 쓴 경우, 짝 이름 등).</li>
+<li><b>「이름 가린 PDF 저장」</b>을 눌러 (파일이 크면 _1, _2…로 나뉘어 여러 개가 저장됩니다. 크롬이 "여러 파일 다운로드"를 물으면 <b>허용</b>을 누르세요) 받은 파일을 드라이브 「스캔(이름 가림)」 폴더에 올립니다. 원본 스캔은 「학생(비공개)」 폴더에만 둡니다.</li>
+</ol>
+<p>학생에게는 "이름은 이름 칸 안에만 쓰기"를 안내해 주세요. 종이가 많이 비뚤게 들어가도(3도까지) 칸을 찾습니다. 위아래가 뒤집혀 스캔된 쪽은 못 찾으니 주황/회색으로 남습니다. 그 쪽은 눌러서 직접 네모를 그려 지우세요.</p>
+</details>
+</main>
+
+<div id="viewer">
+  <div id="vbar">
+    <button id="vprev">◀ 앞 쪽</button>
+    <button id="vnext">다음 쪽 ▶</button>
+    <button id="vstd">이름 칸 자리 지우기</button>
+    <button id="vundo">마지막 네모 취소</button>
+    <button id="vclear">이 쪽 지우기 모두 취소</button>
+    <button class="primary" id="vclose">닫기</button>
+  </div>
+  <div id="vwrap"><canvas id="vcan"></canvas></div>
+  <div id="vtip">지울 곳을 끌어서 네모를 그리세요. 빨간 점선이 지워질 곳입니다(저장할 때 하얗게 지워짐).</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script>
+"use strict";
+const DPI = 200;
+const WORKER = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+// 학번·이름 표: 열 너비 2 | 5 | 2 | 8 cm (안쪽 세로선 위치 비율)
+const EXPECT = [2/17, 7/17, 9/17];
+const NAME_FROM = 9/17;
+
+let workerReady = null;
+function setupWorker(){
+  if (!workerReady) workerReady = fetch(WORKER).then(r => r.text()).then(t => {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([t], {type:"text/javascript"}));
+  }).catch(() => { pdfjsLib.GlobalWorkerOptions.workerSrc = WORKER; });
+  return workerReady;
+}
+
+const files = [];   // {name, pages:[{url, w, h, ptW, ptH, det, masks:[], flag}], el}
+const $ = s => document.querySelector(s);
+const prog = $("#prog");
+
+// ---------- 이름 칸 찾기 ----------
+function otsu(gray, n){
+  const h = new Array(256).fill(0);
+  for (let i = 0; i < n; i += 3) h[gray[i]]++;
+  let tot = 0, sum = 0; for (let i = 0; i < 256; i++){ tot += h[i]; sum += i*h[i]; }
+  let sB = 0, wB = 0, best = 0, th = 150;
+  for (let i = 0; i < 256; i++){
+    wB += h[i]; if (!wB) continue; const wF = tot - wB; if (!wF) break;
+    sB += i*h[i]; const mB = sB/wB, mF = (sum - sB)/wF, v = wB*wF*(mB-mF)*(mB-mF);
+    if (v > best){ best = v; th = i; }
+  }
+  return Math.max(90, Math.min(200, th));
+}
+
+function detect(ctx, W, H){
+  const RH = Math.floor(H*0.42);
+  const data = ctx.getImageData(0, 0, W, RH).data;
+  const gray = new Uint8Array(W*RH);
+  for (let i = 0, j = 0; i < gray.length; i++, j += 4) gray[i] = (data[j]*299 + data[j+1]*587 + data[j+2]*114)/1000;
+  const th = otsu(gray, gray.length);
+  const dark = new Uint8Array(W*RH);
+  const xs = [], ys = [];
+  for (let y = 0; y < RH; y++) for (let x = 0; x < W; x++){
+    if (gray[y*W+x] < th){ dark[y*W+x] = 1; if ((x & 1) === 0){ xs.push(x); ys.push(y); } }
+  }
+  if (xs.length < 500) return null;
+  const cx = W/2;
+  // 기울기 찾기: 가로선이 가장 뾰족하게 모이는 각도
+  let bestA = 0, bestS = -1;
+  for (let a = -3; a <= 3.001; a += 0.15){
+    const t = Math.tan(a*Math.PI/180), bins = new Int32Array(RH + 200);
+    for (let k = 0; k < xs.length; k++){ const b = Math.round(ys[k] - (xs[k]-cx)*t) + 100; if (b >= 0 && b < bins.length) bins[b]++; }
+    let s = 0; for (let b = 0; b < bins.length; b++) s += bins[b]*bins[b];
+    if (s > bestS){ bestS = s; bestA = a; }
+  }
+  const t = Math.tan(bestA*Math.PI/180);
+  const bins = new Int32Array(RH + 200);
+  for (let k = 0; k < xs.length; k++){ const b = Math.round(ys[k] - (xs[k]-cx)*t) + 100; if (b >= 0 && b < bins.length) bins[b]++; }
+  // 가로선 후보 (x를 2칸씩 셌으므로 W/2 기준)
+  const lines = []; let run = null;
+  for (let b = 1; b < bins.length-1; b++){
+    const v = bins[b-1] + bins[b] + bins[b+1];
+    if (v >= 0.5*(W/2)){ if (!run) run = {s:b, e:b}; else run.e = b; }
+    else if (run){ lines.push((run.s + run.e)/2 - 100); run = null; }
+  }
+  const pxcm = DPI/2.54;
+  const yAt = (yp, x) => Math.round(yp + (x-cx)*t);
+  for (let i = 0; i + 1 < lines.length; i++){
+    const c1 = lines[i], c2 = lines[i+1], d = c2 - c1;
+    if (d < 0.75*pxcm || d > 2.1*pxcm) continue;
+    const y0 = c1 + 0.2*d, y1 = c2 - 0.2*d, rows = Math.max(1, Math.round(y1 - y0));
+    const col = new Float32Array(W);
+    for (let x = 0; x < W; x++){
+      let c = 0;
+      for (let yp = y0; yp < y1; yp += 1){
+        const y = yAt(yp, x);
+        if (y >= 0 && y < RH && (dark[y*W+x] || (x > 0 && dark[y*W+x-1]) || (x < W-1 && dark[y*W+x+1]))) c++;
+      }
+      col[x] = c/rows;
+    }
+    const vs = []; let r2 = null;
+    for (let x = 0; x < W; x++){
+      if (col[x] > 0.8){ if (!r2) r2 = {s:x, e:x}; else r2.e = x; }
+      else if (r2){ vs.push((r2.s + r2.e)/2); r2 = null; }
+    }
+    if (r2) vs.push((r2.s + r2.e)/2);
+    if (vs.length < 3) continue;
+    const L = vs[0], R = vs[vs.length-1], tw = R - L;
+    if (tw < 0.6*W) continue;
+    const found = EXPECT.map(e => vs.find(v => Math.abs((v-L)/tw - e) < 0.02));
+    if (found.some(v => v === undefined)) continue;
+    return {angle: bestA, t, c1, c2, L, R, nameX: found[2], W, H};
+  }
+  return null;
+}
+
+function stdMask(det, W, H){
+  const pxcm = DPI/2.54, cx = W/2;
+  const t = det.t, top = det.c1 - 0.35*pxcm, bot = det.c2 + 0.35*pxcm, x0 = det.nameX - 4;
+  return {poly: [[x0, top + (x0-cx)*t], [W, top + (W-cx)*t], [W, bot + (W-cx)*t], [x0, bot + (x0-cx)*t]], auto: true};
+}
+function fallbackDet(f, W, H){
+  const d = f.pages.map(p => p.det).filter(Boolean);
+  if (d.length){
+    const med = k => { const a = d.map(o => o[k]).sort((p, q) => p - q); return a[a.length >> 1]; };
+    return {t: 0, c1: med("c1")*H/d[0].H, c2: med("c2")*H/d[0].H, nameX: med("nameX")*W/d[0].W};
+  }
+  // 활동지 기본 자리(A4, 여백 2cm)
+  return {t: 0, c1: 0.118*H, c2: 0.162*H, nameX: 0.522*W};
+}
+
+function drawMasks(ctx, masks, preview){
+  for (const m of masks){
+    ctx.beginPath(); m.poly.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
+    if (preview){
+      ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.fill();
+      ctx.setLineDash([10, 6]); ctx.lineWidth = 4; ctx.strokeStyle = "#d62828"; ctx.stroke(); ctx.setLineDash([]);
+    } else {
+      ctx.fillStyle = "#fff"; ctx.fill();
+    }
+    if (m.auto){
+      const [x, y] = m.poly[0];
+      ctx.fillStyle = "#888"; ctx.font = `${Math.round(DPI*0.12)}px sans-serif`;
+      ctx.fillText("(이름 가림)", x + DPI*0.25, (m.poly[0][1] + m.poly[3][1])/2 + DPI*0.04);
+    }
+  }
+}
+
+// ---------- 파일 읽기 ----------
+async function renderPages(file, onPage){
+  if (file.type.startsWith("image/")){
+    const bmp = await createImageBitmap(file);
+    const W = Math.round(8.27*DPI), H = Math.round(W*bmp.height/bmp.width);
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const x = c.getContext("2d", {willReadFrequently: true}); x.fillStyle = "#fff"; x.fillRect(0, 0, W, H); x.drawImage(bmp, 0, 0, W, H);
+    await onPage(c, x, 595.28, 595.28*H/W, 1, 1);
+    return;
+  }
+  await setupWorker();
+  const pdf = await pdfjsLib.getDocument({data: await file.arrayBuffer()}).promise;
+  for (let i = 1; i <= pdf.numPages; i++){
+    const page = await pdf.getPage(i);
+    const vp1 = page.getViewport({scale: 1});
+    const vp = page.getViewport({scale: DPI/72});
+    const c = document.createElement("canvas"); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    const x = c.getContext("2d", {willReadFrequently: true}); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+    await page.render({canvasContext: x, viewport: vp}).promise;
+    await onPage(c, x, vp1.width, vp1.height, i, pdf.numPages);
+    page.cleanup();
+  }
+}
+
+function toBlob(c, q){ return new Promise(r => c.toBlob(r, "image/jpeg", q)); }
+
+async function addFile(file){
+  const f = {name: file.name.replace(/\.[^.]+$/, ""), pages: []};
+  files.push(f);
+  await renderPages(file, async (c, x, ptW, ptH, i, n) => {
+    prog.textContent = `「${file.name}」 ${i} / ${n}쪽 처리 중…`;
+    const det = detect(x, c.width, c.height);
+    const blob = await toBlob(c, 0.9);
+    const p = {url: URL.createObjectURL(blob), w: c.width, h: c.height, ptW, ptH, det, masks: det ? [stdMask(det, c.width, c.height)] : []};
+    const tc = document.createElement("canvas"); const s = 220/c.width; tc.width = 220; tc.height = Math.round(c.height*s);
+    tc.getContext("2d").drawImage(c, 0, 0, tc.width, tc.height);
+    p.thumbBase = tc;
+    f.pages.push(p);
+  });
+  flagMissing(f);
+  drawFile(f);
+}
+
+// 일정한 쪽 간격(예: 6쪽마다)에서 빠진 이름 칸을 찾아 '확인 필요' 표시
+function flagMissing(f){
+  f.pages.forEach(p => p.flag = false);
+  const idx = f.pages.map((p, i) => p.det ? i : -1).filter(i => i >= 0);
+  if (idx.length < 2) return;
+  const gaps = {}; for (let k = 1; k < idx.length; k++){ const g = idx[k]-idx[k-1]; gaps[g] = (gaps[g] || 0) + 1; }
+  const g = +Object.keys(gaps).sort((a, b) => gaps[b] - gaps[a])[0];
+  if (!g) return;
+  for (let i = idx[0] % g; i < f.pages.length; i += g) if (!f.pages[i].det) f.pages[i].flag = true;
+}
+
+function thumb(f, p, i){
+  const c = document.createElement("canvas"); c.width = p.thumbBase.width; c.height = p.thumbBase.height;
+  const x = c.getContext("2d"); x.drawImage(p.thumbBase, 0, 0);
+  const s = c.width/p.w; x.save(); x.scale(s, s); drawMasks(x, p.masks, true); x.restore();
+  const d = document.createElement("div");
+  d.className = "th" + (p.masks.length ? " m" : (p.flag ? " q" : ""));
+  const img = new Image(); img.src = c.toDataURL("image/jpeg", 0.8); d.appendChild(img);
+  const sp = document.createElement("span");
+  sp.textContent = `${i+1}쪽` + (p.masks.length ? " · 지움" : (p.flag ? " · 확인!" : ""));
+  d.appendChild(sp);
+  d.onclick = () => openViewer(f, i);
+  return d;
+}
+
+function drawFile(f){
+  if (!f.el){ f.el = document.createElement("div"); f.el.className = "file"; $("#files").appendChild(f.el); }
+  const n = f.pages.length, m = f.pages.filter(p => p.masks.length).length, q = f.pages.filter(p => !p.masks.length && p.flag).length;
+  f.el.innerHTML = `<h2>${f.name.replace(/[<>&]/g, "")}</h2>
+    <p class="sum">전체 ${n}쪽 중 <b>${m}쪽</b>에서 이름 칸을 지웠습니다.${q ? ` <span class="w">확인이 필요한 쪽 ${q}개(주황)</span>` : ""}</p>
+    <div class="bar"><button class="primary">이름 가린 PDF 저장</button></div>
+    <div class="grid"></div>
+    <p class="legend"><i style="border-color:var(--ok)"></i>지운 쪽 <i style="border-color:var(--warn)"></i>확인 필요 <i style="border-color:var(--line)"></i>이름 칸 없는 쪽(그대로)</p>`;
+  f.el.querySelector("button").onclick = () => saveFile(f);
+  const grid = f.el.querySelector(".grid");
+  f.pages.forEach((p, i) => grid.appendChild(thumb(f, p, i)));
+  $("#saveall").style.display = files.length > 1 ? "block" : "none";
+}
+
+// ---------- 저장 ----------
+function loadImg(url){ return new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = url; }); }
+
+// 드라이브 연결로 AI가 열 수 있도록 한 파일을 9MB 아래로 맞춤(넘으면 _1, _2…로 나눔)
+const SAVE_DPI = 150, SAVE_Q = 0.72, PART_MAX = 9*1024*1024;
+async function pageJpg(p){
+  const im = await loadImg(p.url);
+  const full = document.createElement("canvas"); full.width = p.w; full.height = p.h;
+  const fx = full.getContext("2d"); fx.drawImage(im, 0, 0); drawMasks(fx, p.masks, false);
+  const k = Math.min(1, SAVE_DPI/DPI);
+  const c = document.createElement("canvas"); c.width = Math.round(p.w*k); c.height = Math.round(p.h*k);
+  const x = c.getContext("2d"); x.filter = "grayscale(1)"; x.drawImage(full, 0, 0, c.width, c.height);
+  return (await toBlob(c, SAVE_Q)).arrayBuffer();
+}
+async function newDoc(f){
+  const doc = await PDFLib.PDFDocument.create();
+  doc.setTitle(f.name + " (이름 가림)"); doc.setProducer("scan name mask"); doc.setCreator("scan name mask");
+  return doc;
+}
+async function buildPdfs(f){
+  const parts = []; let doc = await newDoc(f), size = 0;
+  for (let i = 0; i < f.pages.length; i++){
+    const p = f.pages[i];
+    prog.textContent = `「${f.name}」 저장 준비 ${i+1} / ${f.pages.length}쪽…`;
+    const jpg = await pageJpg(p);
+    // 학생 한 명의 쪽이 갈라지지 않도록 이름 칸이 있는 쪽(첫 쪽)에서만 나눔
+    const isFirst = p.masks && p.masks.length > 0;
+    if (size > 0 && size + jpg.byteLength > PART_MAX && (isFirst || size > PART_MAX*1.05)){
+      parts.push(await doc.save()); doc = await newDoc(f); size = 0;
+    }
+    const img = await doc.embedJpg(jpg);
+    const pg = doc.addPage([p.ptW, p.ptH]);
+    pg.drawImage(img, {x: 0, y: 0, width: p.ptW, height: p.ptH});
+    size += jpg.byteLength;
+  }
+  parts.push(await doc.save());
+  return parts;
+}
+function download(bytes, name){
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([bytes], {type: "application/pdf"}));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+}
+async function saveFile(f){
+  const parts = await buildPdfs(f);
+  const names = parts.length === 1 ? [f.name + "_이름가림.pdf"]
+    : parts.map((_, i) => `${f.name}_이름가림_${i+1}.pdf`);
+  for (let i = 0; i < parts.length; i++){ download(parts[i], names[i]); await new Promise(r => setTimeout(r, 400)); }
+  prog.textContent = parts.length === 1
+    ? `「${names[0]}」를 저장했습니다. 다운로드 폴더를 확인하세요.`
+    : `파일이 커서 ${parts.length}개로 나눠 저장했습니다(${names.join(", ")}). 모두 「스캔(이름 가림)」 폴더에 올려 주세요.`;
+}
+$("#saveAllBtn").onclick = async () => { for (const f of files) await saveFile(f); };
+
+// ---------- 크게 보기 · 직접 지우기 ----------
+let cur = null, drag = null;
+const vcan = $("#vcan"), vx = vcan.getContext("2d");
+async function openViewer(f, i){
+  cur = {f, i, img: await loadImg(f.pages[i].url)};
+  vcan.width = f.pages[i].w; vcan.height = f.pages[i].h;
+  $("#viewer").classList.add("on"); paint();
+}
+function paint(r){
+  const p = cur.f.pages[cur.i];
+  vx.drawImage(cur.img, 0, 0); drawMasks(vx, p.masks, true);
+  if (r){ vx.setLineDash([10, 6]); vx.lineWidth = 4; vx.strokeStyle = "#d62828"; vx.strokeRect(r.x, r.y, r.w, r.h); vx.setLineDash([]); }
+}
+function pos(e){ const b = vcan.getBoundingClientRect(); return {x: (e.clientX - b.left)*vcan.width/b.width, y: (e.clientY - b.top)*vcan.height/b.height}; }
+vcan.addEventListener("pointerdown", e => { drag = pos(e); vcan.setPointerCapture(e.pointerId); });
+vcan.addEventListener("pointermove", e => { if (!drag) return; const q = pos(e); paint({x: Math.min(drag.x, q.x), y: Math.min(drag.y, q.y), w: Math.abs(q.x-drag.x), h: Math.abs(q.y-drag.y)}); });
+vcan.addEventListener("pointerup", e => {
+  if (!drag) return; const q = pos(e), a = drag; drag = null;
+  if (Math.abs(q.x-a.x) > 8 && Math.abs(q.y-a.y) > 8){
+    const x0 = Math.min(a.x, q.x), x1 = Math.max(a.x, q.x), y0 = Math.min(a.y, q.y), y1 = Math.max(a.y, q.y);
+    cur.f.pages[cur.i].masks.push({poly: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]});
+  }
+  paint();
+});
+$("#vstd").onclick = () => { const p = cur.f.pages[cur.i]; p.masks.push(stdMask(p.det || fallbackDet(cur.f, p.w, p.h), p.w, p.h)); paint(); };
+$("#vundo").onclick = () => { cur.f.pages[cur.i].masks.pop(); paint(); };
+$("#vclear").onclick = () => { cur.f.pages[cur.i].masks = []; paint(); };
+$("#vprev").onclick = () => { if (cur.i > 0) openViewer(cur.f, cur.i - 1); };
+$("#vnext").onclick = () => { if (cur.i < cur.f.pages.length - 1) openViewer(cur.f, cur.i + 1); };
+$("#vclose").onclick = () => { $("#viewer").classList.remove("on"); drawFile(cur.f); cur = null; };
+document.addEventListener("keydown", e => { if (!cur) return; if (e.key === "Escape") $("#vclose").click(); if (e.key === "ArrowRight") $("#vnext").click(); if (e.key === "ArrowLeft") $("#vprev").click(); });
+
+// ---------- 넣기 ----------
+const drop = $("#drop"), pick = $("#pick");
+drop.onclick = () => pick.click();
+drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") pick.click(); };
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); handle(Array.from(e.dataTransfer.files)); };
+pick.onchange = () => { const l = Array.from(pick.files); pick.value = ""; handle(l); };
+async function handle(list){
+  for (const file of list){
+    try { await addFile(file); }
+    catch (err){ prog.textContent = `「${file.name}」를 읽지 못했습니다: ${err.message || err}`; console.error(err); return; }
+  }
+  prog.textContent = "다 됐습니다. 초록 테두리를 훑어보고, 주황 테두리가 있으면 눌러 확인한 뒤 저장하세요.";
+}
+window.__files = files;
+</script>
+</body>
+</html>
