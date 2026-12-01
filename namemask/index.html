@@ -47,6 +47,7 @@ summary{cursor:pointer;font-weight:600}
 <body>
 <main>
 <h1>스캔 활동지 이름 가리기</h1>
+<p style="margin:0 0 6px;color:var(--sub);font-size:.85rem">판: 2026-12-01 · 9MB 넘으면 나눠 저장</p>
 <p class="lead">스캔한 활동지 PDF를 넣으면, 맨 위 「학번 · 이름」 칸에서 <b>이름 칸만 하얗게 지운</b> PDF를 만들어 줍니다. 학번은 그대로 남습니다.</p>
 <div class="safe">🔒 파일은 <b>이 컴퓨터의 브라우저 안에서만</b> 처리됩니다. 어디에도 올라가지 않습니다. 이름은 덮는 것이 아니라 그림에서 아예 지워집니다.</div>
 
@@ -65,7 +66,7 @@ summary{cursor:pointer;font-weight:600}
 <li>스캔한 PDF를 위 상자에 넣습니다. 한 반 묶음을 통째로 넣어도 됩니다(분류할 필요 없음).</li>
 <li>작은 그림에서 <b style="color:var(--ok)">초록 테두리</b> = 이름 칸을 찾아 지운 쪽입니다. 주황 테두리 = 이름 칸이 있어야 할 것 같은데 못 찾은 쪽이니 눌러서 확인하세요.</li>
 <li>그림을 누르면 크게 보입니다. 지울 곳을 <b>마우스로 끌어 네모를 그리면</b> 그 부분도 지워집니다(학생이 이름을 칸 밖에 쓴 경우, 짝 이름 등).</li>
-<li><b>「이름 가린 PDF 저장」</b>을 눌러 받은 파일을 드라이브 「스캔(이름 가림)」 폴더에 올립니다. 원본 스캔은 「학생(비공개)」 폴더에만 둡니다.</li>
+<li><b>「이름 가린 PDF 저장」</b>을 눌러 (파일이 크면 _1, _2…로 나뉘어 여러 개가 저장됩니다. 크롬이 "여러 파일 다운로드"를 물으면 <b>허용</b>을 누르세요) 받은 파일을 드라이브 「스캔(이름 가림)」 폴더에 올립니다. 원본 스캔은 「학생(비공개)」 폴더에만 둡니다.</li>
 </ol>
 <p>학생에게는 "이름은 이름 칸 안에만 쓰기"를 안내해 주세요. 종이가 많이 비뚤게 들어가도(3도까지) 칸을 찾습니다. 위아래가 뒤집혀 스캔된 쪽은 못 찾으니 주황/회색으로 남습니다. 그 쪽은 눌러서 직접 네모를 그려 지우세요.</p>
 </details>
@@ -299,28 +300,54 @@ function drawFile(f){
 // ---------- 저장 ----------
 function loadImg(url){ return new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = url; }); }
 
-async function buildPdf(f){
+// 드라이브 연결로 AI가 열 수 있도록 한 파일을 9MB 아래로 맞춤(넘으면 _1, _2…로 나눔)
+const SAVE_DPI = 150, SAVE_Q = 0.72, PART_MAX = 9*1024*1024;
+async function pageJpg(p){
+  const im = await loadImg(p.url);
+  const full = document.createElement("canvas"); full.width = p.w; full.height = p.h;
+  const fx = full.getContext("2d"); fx.drawImage(im, 0, 0); drawMasks(fx, p.masks, false);
+  const k = Math.min(1, SAVE_DPI/DPI);
+  const c = document.createElement("canvas"); c.width = Math.round(p.w*k); c.height = Math.round(p.h*k);
+  const x = c.getContext("2d"); x.filter = "grayscale(1)"; x.drawImage(full, 0, 0, c.width, c.height);
+  return (await toBlob(c, SAVE_Q)).arrayBuffer();
+}
+async function newDoc(f){
   const doc = await PDFLib.PDFDocument.create();
   doc.setTitle(f.name + " (이름 가림)"); doc.setProducer("scan name mask"); doc.setCreator("scan name mask");
+  return doc;
+}
+async function buildPdfs(f){
+  const parts = []; let doc = await newDoc(f), size = 0;
   for (let i = 0; i < f.pages.length; i++){
     const p = f.pages[i];
     prog.textContent = `「${f.name}」 저장 준비 ${i+1} / ${f.pages.length}쪽…`;
-    const im = await loadImg(p.url);
-    const c = document.createElement("canvas"); c.width = p.w; c.height = p.h;
-    const x = c.getContext("2d"); x.drawImage(im, 0, 0); drawMasks(x, p.masks, false);
-    const jpg = await (await toBlob(c, 0.82)).arrayBuffer();
+    const jpg = await pageJpg(p);
+    // 학생 한 명의 쪽이 갈라지지 않도록 이름 칸이 있는 쪽(첫 쪽)에서만 나눔
+    const isFirst = p.masks && p.masks.length > 0;
+    if (size > 0 && size + jpg.byteLength > PART_MAX && (isFirst || size > PART_MAX*1.05)){
+      parts.push(await doc.save()); doc = await newDoc(f); size = 0;
+    }
     const img = await doc.embedJpg(jpg);
     const pg = doc.addPage([p.ptW, p.ptH]);
     pg.drawImage(img, {x: 0, y: 0, width: p.ptW, height: p.ptH});
+    size += jpg.byteLength;
   }
-  return doc.save();
+  parts.push(await doc.save());
+  return parts;
 }
-async function saveFile(f){
-  const bytes = await buildPdf(f);
+function download(bytes, name){
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([bytes], {type: "application/pdf"}));
-  a.download = f.name + "_이름가림.pdf"; document.body.appendChild(a); a.click(); a.remove();
-  prog.textContent = `「${f.name}_이름가림.pdf」를 저장했습니다. 다운로드 폴더를 확인하세요.`;
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+}
+async function saveFile(f){
+  const parts = await buildPdfs(f);
+  const names = parts.length === 1 ? [f.name + "_이름가림.pdf"]
+    : parts.map((_, i) => `${f.name}_이름가림_${i+1}.pdf`);
+  for (let i = 0; i < parts.length; i++){ download(parts[i], names[i]); await new Promise(r => setTimeout(r, 400)); }
+  prog.textContent = parts.length === 1
+    ? `「${names[0]}」를 저장했습니다. 다운로드 폴더를 확인하세요.`
+    : `파일이 커서 ${parts.length}개로 나눠 저장했습니다(${names.join(", ")}). 모두 「스캔(이름 가림)」 폴더에 올려 주세요.`;
 }
 $("#saveAllBtn").onclick = async () => { for (const f of files) await saveFile(f); };
 
